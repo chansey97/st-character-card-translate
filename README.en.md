@@ -37,6 +37,20 @@ max_retries = 2
 
 The API service and model must support Chat Completions with strict JSON Schema structured output. Use `--config-file PATH` to supply a TOML file that overrides individual settings.
 
+Set reasoning effort and sampling temperature independently for entity discovery (`[discover]`) and body text translation (`[translate]`). This example matches the default configuration.
+
+```toml
+[discover]
+reasoning_effort = "none"
+# temperature = 0
+
+[translate]
+reasoning_effort = "none"
+# temperature = 0
+```
+
+Both stages default to `reasoning_effort = "none"`. Supported values depend on the model. Set `temperature` to a number from 0 to 2 inclusive, or omit it to use the service default. Changing these settings still reuses existing outputs. Use a new `--output-dir` to compare runs.
+
 ### CLI arguments
 
 Run `.\st-character-card-translate.exe --help` to view help.

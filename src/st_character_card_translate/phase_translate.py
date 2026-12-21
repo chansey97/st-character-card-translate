@@ -4,6 +4,7 @@ from .common import (
     BODY_FIELDS, KEY_FIELDS, body_texts, has_text, is_world_file, json_files,
     print_progress, read_background, read_json, stage_context, write_json,
 )
+from .config import StageConfig
 from .llm import request_json
 from .prompts import translation_prompt
 from .schemas import EntriesResponse, GlossarySubset, TextResponse
@@ -13,7 +14,7 @@ def translate(
     fields_dir: Path, glossary_subsets_dir: Path, translations_dir: Path, *,
     source_lang: str, target_lang: str, client, model: str,
     background_path: Path | None = None, no_translate_glossary: bool = False,
-    delay_between_requests: float = 0.0,
+    delay_between_requests: float = 0.0, options: StageConfig = StageConfig(),
 ) -> list[Path]:
     with stage_context("translate", fields_dir):
         translations_dir.mkdir(parents=True, exist_ok=True)
@@ -57,7 +58,7 @@ def translate(
                 response = request_json(
                     client, model, translation_prompt(is_world, no_translate_glossary),
                     request, EntriesResponse if is_world else TextResponse,
-                    delay_between_requests,
+                    delay_between_requests, options=options,
                 )
             if not is_world:
                 translated = {"text": response["text"] if has_body else field["text"]}

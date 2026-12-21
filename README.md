@@ -37,6 +37,20 @@ max_retries = 2
 
 API 服务和所选模型须支持 Chat Completions 的严格 JSON Schema 结构化输出。也可通过 `--config-file PATH` 指定 TOML 文件，覆盖同名配置项。
 
+可在 `[discover]`（实体发现）和 `[translate]`（正文翻译）中分别设置推理强度和采样温度。以下示例与默认配置一致。
+
+```toml
+[discover]
+reasoning_effort = "none"
+# temperature = 0
+
+[translate]
+reasoning_effort = "none"
+# temperature = 0
+```
+
+两个阶段的 `reasoning_effort` 均默认为 `"none"`，可用值取决于模型。`temperature` 接受 0 到 2 之间的数值（含两端）。未设置时，工具会省略该参数，沿用服务端默认值。修改配置后，已有结果仍会复用。对比不同设置时可换用新的 `--output-dir`。
+
 ### CLI 参数
 
 使用 `.\st-character-card-translate.exe --help` 查看帮助。

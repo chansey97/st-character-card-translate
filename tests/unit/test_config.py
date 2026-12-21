@@ -16,6 +16,24 @@ def test_layered_overrides_allow_zero_retries(tmp_path, isolated_config):
     assert settings.api_key == "123456"
 
 
+def test_stage_settings_merge_independently_by_field(tmp_path, isolated_config):
+    isolated_config.parent.mkdir()
+    isolated_config.write_text(
+        '[discover]\nreasoning_effort = "high"\ntemperature = 0.3\n'
+        '[translate]\ntemperature = 0.7\n', encoding="utf-8",
+    )
+    explicit = tmp_path / "explicit.toml"
+    explicit.write_text(
+        '[discover]\ntemperature = 0\n[translate]\nreasoning_effort = "low"\n',
+        encoding="utf-8",
+    )
+    settings = load_config(explicit)
+    assert settings.discover.reasoning_effort == "high"
+    assert settings.discover.temperature == 0
+    assert settings.translate.reasoning_effort == "low"
+    assert settings.translate.temperature == 0.7
+
+
 def test_defaults_do_not_create_user_config_or_load_cwd_or_env(tmp_path, isolated_config, monkeypatch):
     monkeypatch.chdir(tmp_path)
     (tmp_path / "config.toml").write_text("invalid", encoding="utf-8")
@@ -26,6 +44,9 @@ def test_defaults_do_not_create_user_config_or_load_cwd_or_env(tmp_path, isolate
     assert settings.base_url == "http://127.0.0.1:8317/v1"
     assert settings.model == "gemini-3.8-flash-high"
     assert settings.max_retries == 2
+    for stage in (settings.discover, settings.translate):
+        assert stage.reasoning_effort == "none"
+        assert stage.temperature is None
     assert not isolated_config.parent.exists()
 
 
@@ -35,12 +56,21 @@ def test_defaults_do_not_create_user_config_or_load_cwd_or_env(tmp_path, isolate
     "[openai]\nmax_retries=true", "[openai]\nmax_retries=-1",
     "[openai]\nmax_retries=1.5", '[openai]\nmax_retries="2"',
     "openai=42", "[openai", "[openai.model]\nx=1",
+    "discover=42", "[translate]\nmodel=1", "[openai]\ntemperature=0",
+    '[discover]\nreasoning_effort="  "', "[translate]\nreasoning_effort=false",
+    "[discover]\ntemperature=true", '[translate]\ntemperature="0"',
+    "[translate]\ntemperature=-0.1", "[discover]\ntemperature=2.1",
+    "[discover]\ntemperature=nan", "[translate]\ntemperature=inf",
 ])
 def test_each_invalid_lower_layer_fails_before_valid_override(tmp_path, isolated_config, contents):
     isolated_config.parent.mkdir()
     isolated_config.write_text(contents, encoding="utf-8")
     explicit = tmp_path / "valid.toml"
-    explicit.write_text('[openai]\nmodel="good"\nmax_retries=0\n', encoding="utf-8")
+    explicit.write_text(
+        '[openai]\nmodel="good"\nmax_retries=0\n'
+        '[discover]\nreasoning_effort="low"\ntemperature=2\n'
+        '[translate]\nreasoning_effort="none"\ntemperature=0\n', encoding="utf-8",
+    )
     with pytest.raises(ConfigError) as exc:
         load_config(explicit)
     assert str(isolated_config) in str(exc.value)

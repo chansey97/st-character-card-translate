@@ -4,6 +4,7 @@ from .common import (
     body_texts, has_text, is_world_file, json_files, nonblank_keywords,
     print_progress, read_background, read_json, stage_context, write_json,
 )
+from .config import StageConfig
 from .llm import request_json
 from .prompts import discovery_prompt
 from .schemas import EntitiesResponse
@@ -12,7 +13,7 @@ from .schemas import EntitiesResponse
 def discover_entities(
     fields_dir: Path, entities_dir: Path, *, source_lang: str, target_lang: str,
     client, model: str, background_path: Path | None = None,
-    delay_between_requests: float = 0.0,
+    delay_between_requests: float = 0.0, options: StageConfig = StageConfig(),
 ) -> list[Path]:
     with stage_context("discover", fields_dir):
         entities_dir.mkdir(parents=True, exist_ok=True)
@@ -51,7 +52,7 @@ def discover_entities(
                 request["text"] = field["text"]
             entities = request_json(
                 client, model, discovery_prompt(is_world), request,
-                EntitiesResponse, delay_between_requests,
+                EntitiesResponse, delay_between_requests, options=options,
             )["entities"]
             sources = {entity["source"] for entity in entities}
             missing = [term for term in forced_terms if term not in sources]

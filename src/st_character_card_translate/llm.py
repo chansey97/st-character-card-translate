@@ -5,11 +5,17 @@ import time
 
 from pydantic import BaseModel
 
+from .config import StageConfig
+
 
 def request_json(
     client, model: str, prompt: str, request: dict,
     response_schema: type[BaseModel], delay_between_requests: float = 0.0,
+    *, options: StageConfig = StageConfig(),
 ) -> dict:
+    params = {"reasoning_effort": options.reasoning_effort}
+    if options.temperature is not None:
+        params["temperature"] = options.temperature
     if delay_between_requests:
         time.sleep(delay_between_requests)
     response = client.chat.completions.create(
@@ -27,7 +33,7 @@ def request_json(
                 "schema": response_schema.model_json_schema(),
             },
         },
-        reasoning_effort="none",
+        **params,
     )
     if not response.choices:
         raise ValueError("Model returned no choices")

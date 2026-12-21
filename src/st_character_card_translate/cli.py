@@ -112,7 +112,7 @@ def main(argv: list[str] | None = None) -> int:
                     discover_entities(
                         fields, entities, source_lang=args.source_lang, target_lang=args.target_lang,
                         client=client, model=config.model, background_path=args.background,
-                        delay_between_requests=args.delay_between_requests,
+                        delay_between_requests=args.delay_between_requests, options=config.discover,
                     )
                 elif stage == "glossary":
                     build_glossary(entities, glossary)
@@ -124,7 +124,7 @@ def main(argv: list[str] | None = None) -> int:
                         source_lang=args.source_lang, target_lang=args.target_lang,
                         client=client, model=config.model, background_path=args.background,
                         no_translate_glossary=args.no_translate_glossary,
-                        delay_between_requests=args.delay_between_requests,
+                        delay_between_requests=args.delay_between_requests, options=config.translate,
                     )
                 elif stage == "backfill":
                     backfill(
