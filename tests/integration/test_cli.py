@@ -130,7 +130,7 @@ def test_timed_progress_covers_selected_stages_and_review_rounds(
     ])
     monkeypatch.setattr(cli, "OpenAI", lambda **kwargs: client)
     monkeypatch.setattr(common, "strftime", lambda fmt: "12:34:56")
-    ticks = iter([0, 1, 3, 4, 5, 6.5, 7, 8, 9, 3661.234])
+    ticks = iter([0, 1, 3, 4, 5, 5.25, 6.25, 6.5, 7, 7.25, 7.75, 8, 9, 3661.234])
     monkeypatch.setattr(common, "perf_counter", lambda: next(ticks))
     assert cli.main(["card.json", "--source-lang", "en", "--output-dir", str(tmp_path),
                      "--from-stage", "translate", "--to-stage", "review"]) == 0
@@ -143,11 +143,16 @@ def test_timed_progress_covers_selected_stages_and_review_rounds(
         f"    [translate] 1/1 {name}",
         "  [stage 5/8] translate END | elapsed=00:00:02.000",
         "  [stage 6/8] review START",
-        f"    [review] 1/1 {name}",
-        "      [round 1/3] text START | items=1 | temperature=0",
-        "      [round 1/3] text END | elapsed=00:00:01.500 | corrections=1 | changed=1",
-        "      [round 2/3] text START | items=1 | temperature=0.2",
-        "      [round 2/3] text END | elapsed=00:00:01.000 | corrections=0 | changed=0 | stop=empty",
+        "    [round 1/3] START | files=1 | temperature=0",
+        f"      [review] 1/1 {name}",
+        "        [text] START | items=1",
+        "        [text] END | elapsed=00:00:01.000 | corrections=1 | changed=1",
+        "    [round 1/3] END | elapsed=00:00:01.500 | items=1 | corrections=1 | changed=1",
+        "    [round 2/3] START | files=1 | temperature=0.2",
+        f"      [review] 1/1 {name}",
+        "        [text] START | items=1",
+        "        [text] END | elapsed=00:00:00.500 | corrections=0 | changed=0",
+        "    [round 2/3] END | elapsed=00:00:01.000 | items=1 | corrections=0 | changed=0 | stop=empty",
         "  [stage 6/8] review END | elapsed=00:00:05.000",
         "[run] END | elapsed=01:01:01.234",
         f"Completed: {task}",
@@ -180,8 +185,8 @@ def test_review_error_closes_all_timers(
     if status == "failed":
         assert "offline" in captured.err
     endings = [line for line in captured.out.splitlines() if " END " in line]
-    assert len(endings) == 3
-    for line, label in zip(endings, ["[round 1/3] text", "[stage 6/8] review", "[run]"], strict=True):
+    assert len(endings) == 4
+    for line, label in zip(endings, ["[text]", "[round 1/3]", "[stage 6/8] review", "[run]"], strict=True):
         assert f"{label} END | elapsed=" in line and f"status={status}" in line
     assert "Completed:" not in captured.out
 

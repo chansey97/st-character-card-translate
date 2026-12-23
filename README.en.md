@@ -8,8 +8,8 @@ Translate SillyTavern V2-style JSON character cards into your chosen language th
 
 - **Languages and models**: Choose any source and target language, and connect to a local or remote OpenAI-compatible API.
 - **Chunked translation**: Split lorebook entries into chunks by entry count; process each greeting separately.
-- **Multi-round review** finds and fixes untranslated or duplicated source text in one request per round. Only items flagged in the previous round are checked again. The initial translation and each round are saved.
-- **Terminal output** shows file progress and the start, end, and elapsed time of the run, each stage, and each review round. Saved JSON files let you resume after an interruption.
+- **Multi-round review** finds and fixes untranslated or duplicated source text. Only items flagged in the previous round are checked again. The initial translation and each round are saved.
+- **Terminal output** shows start, end, and elapsed times for the run and each stage. Review lists files by round and reports each round’s duration, proposed corrections, and actual changes. Saved JSON files let you resume after an interruption.
 - **Editable glossary**: Extract terms automatically, keep translations consistent, and add, remove, or edit entries manually.
 - **Consistent lorebook keywords**: Use a shared glossary for body text and `keys`/`secondary_keys` to reduce trigger failures caused by inconsistent translations. Terms and keywords can also be kept in their original language.
 - **Custom context**: Supply a text file with setting details and style guidance.
@@ -58,9 +58,9 @@ temperatures = [0, 0.2, 0.5]
 
 All three stages default to `reasoning_effort = "none"`. Supported values depend on the model. Temperatures range from 0 to 2 inclusive. Omit `temperature` for discovery or translation to use the service default.
 
-Review is enabled by default, including for existing configurations. Each review round makes an additional model request.
+Review is enabled by default, including for existing configurations. Each round makes separate requests for the files and fields under review.
 
-- `max_rounds` limits the number of rounds for each text field in a file. Set it to `0` to skip review and use the initial translations for backfill.
+- `max_rounds` limits the number of rounds for the review stage as a whole. Set it to `0` to skip review and use the initial translations for backfill.
 - `temperatures` lists the sampling temperatures in round order, with defaults of `0`, `0.2`, and `0.5`. The tool omits the temperature for unlisted rounds and ignores values beyond the limit. Use `[]` if your service does not accept a temperature parameter.
 
 ### CLI arguments
@@ -110,7 +110,9 @@ Keep `fields/`, `glossary_subsets/`, and `translations/` in the same task direct
 .\st-character-card-translate.exe "C:\cards\card.json" --source-lang en --output-dir outputs --from-stage review --to-stage review
 ```
 
-The tool reviews each text field and greeting separately. Within a lorebook chunk, `content` and `comment` have independent review loops. Each round compares the source with the latest translation and matches glossary terms against the remaining source text. Every item listed in `corrections` goes to the next round, even if its translation was unchanged. Review stops when the list is empty or the limit is reached. The last round’s corrections are always applied.
+The first round processes all files in filename order. Each subsequent round starts after the previous round finishes, counts files from 1 again, and visits only files with pending corrections. Each ordinary field and greeting gets a separate request. Each lorebook chunk uses separate requests for `content` and `comment`.
+
+Each round compares the source with the latest translation and matches glossary terms against the remaining source text. Every item listed in `corrections` goes to the next round, even if its translation was unchanged. Review stops when all correction lists are empty or the round limit is reached. The last round’s corrections are always applied.
 
 - Inspect or edit the merged translation in `review/<original-filename>`.
 - Each round saves its input, edit instructions, revised translations, and stop reason. For example, the first round for the character description is in `review/data.description/text/round-1.json`. Lorebook chunks keep separate logs under `content/` and `comment/`. Issues may remain when the loop reaches the limit.
