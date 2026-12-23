@@ -104,6 +104,15 @@ def body_texts(field, is_world: bool) -> list[str]:
     return [value for value in values if value is not None]
 
 
+def match_glossary(glossary: dict[str, str], texts: list[str]) -> dict[str, str]:
+    folded = [text.casefold() for text in texts]
+    matched = (
+        term for term in glossary
+        if term.strip() and any(term.casefold() in text for text in folded)
+    )
+    return {term: glossary[term] for term in sorted(matched)}
+
+
 def nonblank_keywords(entries: list[dict]) -> list[str]:
     return list(dict.fromkeys(
         term

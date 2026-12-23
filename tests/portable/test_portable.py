@@ -90,6 +90,8 @@ def test_portable_full_pipeline_and_explicit_override(portable, save_json, entit
                 content = {"entities": [entity("Ailin", "艾琳")]}
             elif schema == "TextResponse":
                 content = {"text": "艾琳"}
+            elif schema == "Review":
+                content = {"corrections": []}
             else:
                 content = {"entries": [
                     {"id": item["id"], "content": "艾琳居住在这里。", "comment": item["comment"]}
@@ -149,8 +151,8 @@ def test_portable_full_pipeline_and_explicit_override(portable, save_json, entit
         server.server_close()
         thread.join(timeout=5)
 
-    assert len(calls) == 8
-    assert [body["model"] for _, _, body in calls] == ["portable-model"] * 4 + ["explicit-model"] * 4
+    assert len(calls) == 12
+    assert [body["model"] for _, _, body in calls] == ["portable-model"] * 6 + ["explicit-model"] * 6
     for path, authorization, body in calls:
         assert path == "/v1/chat/completions"
         assert authorization == "Bearer portable-key"

@@ -4,7 +4,7 @@ import pytest
 from pydantic import ValidationError
 
 from st_character_card_translate import llm
-from st_character_card_translate.schemas import EntitiesResponse, EntriesResponse, TextResponse
+from st_character_card_translate.schemas import EntitiesResponse, EntriesResponse, Review, TextResponse
 
 
 def test_request_contract_and_wait_before_first_and_each_call(fake_client, monkeypatch):
@@ -27,7 +27,7 @@ def test_request_contract_and_wait_before_first_and_each_call(fake_client, monke
     assert events == [0.125, "call", 0.125, "call"]
 
 
-@pytest.mark.parametrize("schema", [TextResponse, EntriesResponse, EntitiesResponse])
+@pytest.mark.parametrize("schema", [TextResponse, EntriesResponse, EntitiesResponse, Review])
 def test_every_schema_object_has_only_required_fields(schema):
     def check(node):
         if isinstance(node, dict):

@@ -14,6 +14,7 @@ _FIELDS = {
     "openai": {"base_url", "api_key", "model", "max_retries"},
     "discover": _STAGE_FIELDS,
     "translate": _STAGE_FIELDS,
+    "review": {"reasoning_effort", "max_rounds", "temperatures"},
 }
 
 
@@ -28,6 +29,13 @@ class StageConfig:
 
 
 @dataclass(frozen=True)
+class ReviewConfig:
+    reasoning_effort: str = "none"
+    max_rounds: int = 3
+    temperatures: tuple[float, ...] = (0, 0.2, 0.5)
+
+
+@dataclass(frozen=True)
 class OpenAIConfig:
     base_url: str
     api_key: str
@@ -35,6 +43,11 @@ class OpenAIConfig:
     max_retries: int
     discover: StageConfig = StageConfig()
     translate: StageConfig = StageConfig()
+    review: ReviewConfig = ReviewConfig()
+
+
+def _valid_temperature(value) -> bool:
+    return type(value) in (int, float) and 0 <= value <= 2
 
 
 def _validate_table(table: str, settings: dict) -> None:
@@ -44,11 +57,14 @@ def _validate_table(table: str, settings: dict) -> None:
     if unknown:
         raise ValueError(f"Unknown {table} fields: {', '.join(sorted(unknown))}")
     for name, value in settings.items():
-        if name == "max_retries":
+        if name in ("max_retries", "max_rounds"):
             if type(value) is not int or value < 0:
-                raise ValueError("openai.max_retries must be a nonnegative integer")
+                raise ValueError(f"{table}.{name} must be a nonnegative integer")
+        elif name == "temperatures":
+            if not isinstance(value, list) or not all(_valid_temperature(t) for t in value):
+                raise ValueError("review.temperatures must be an array of numbers between 0 and 2")
         elif name == "temperature":
-            if type(value) not in (int, float) or not 0 <= value <= 2:
+            if not _valid_temperature(value):
                 raise ValueError(f"{table}.temperature must be a number between 0 and 2")
         elif not isinstance(value, str) or not value.strip():
             raise ValueError(f"{table}.{name} must be a nonempty string")
@@ -84,8 +100,12 @@ def load_config(config_file: Path | None = None) -> OpenAIConfig:
     for path in layers:
         for table, values in _load_layer(path).items():
             settings[table].update(values)
+    review = settings["review"]
+    if "temperatures" in review:
+        review["temperatures"] = tuple(review["temperatures"])
     return OpenAIConfig(
         **settings["openai"],
         discover=StageConfig(**settings["discover"]),
         translate=StageConfig(**settings["translate"]),
+        review=ReviewConfig(**review),
     )

@@ -8,6 +8,7 @@ Translate SillyTavern V2-style JSON character cards into your chosen language th
 
 - **Languages and models**: Choose any source and target language, and connect to a local or remote OpenAI-compatible API.
 - **Chunked translation**: Split lorebook entries into chunks by entry count; process each greeting separately.
+- **Multi-round review** finds and fixes untranslated or duplicated source text in one request per round. Only items flagged in the previous round are checked again. The initial translation and each round are saved.
 - **Visible progress and resumable runs**: Follow stage and file progress in the terminal. Each stage saves JSON artifacts that can be reused after an interruption.
 - **Editable glossary**: Extract terms automatically, keep translations consistent, and add, remove, or edit entries manually.
 - **Consistent lorebook keywords**: Use a shared glossary for body text and `keys`/`secondary_keys` to reduce trigger failures caused by inconsistent translations. Terms and keywords can also be kept in their original language.
@@ -37,7 +38,7 @@ max_retries = 2
 
 The API service and model must support Chat Completions with strict JSON Schema structured output. Use `--config-file PATH` to supply a TOML file that overrides individual settings.
 
-Set reasoning effort and sampling temperature independently for entity discovery (`[discover]`) and body text translation (`[translate]`). This example matches the default configuration.
+Set reasoning effort and sampling temperature independently for entity discovery, translation, and review. This example matches the default configuration.
 
 ```toml
 [discover]
@@ -47,9 +48,20 @@ reasoning_effort = "none"
 [translate]
 reasoning_effort = "none"
 # temperature = 0
+
+[review]
+reasoning_effort = "none"
+# Set max_rounds to 0 to skip review. Unlisted rounds use the service default.
+max_rounds = 3
+temperatures = [0, 0.2, 0.5]
 ```
 
-Both stages default to `reasoning_effort = "none"`. Supported values depend on the model. Set `temperature` to a number from 0 to 2 inclusive, or omit it to use the service default. Changing these settings still reuses existing outputs. Use a new `--output-dir` to compare runs.
+All three stages default to `reasoning_effort = "none"`. Supported values depend on the model. Temperatures range from 0 to 2 inclusive. Omit `temperature` for discovery or translation to use the service default.
+
+Review is enabled by default, including for existing configurations. Each review round makes an additional model request.
+
+- `max_rounds` limits the number of rounds for each text field in a file. Set it to `0` to skip review and use the initial translations for backfill.
+- `temperatures` lists the sampling temperatures in round order, with defaults of `0`, `0.2`, and `0.5`. The tool omits the temperature for unlisted rounds and ignores values beyond the limit. Use `[]` if your service does not accept a temperature parameter.
 
 ### CLI arguments
 
@@ -84,15 +96,30 @@ The final card is saved to `outputs/card__en_to_zh-Hans/deduplicate_keys/card.js
 
 If names or terminology need adjustment, open `outputs/card__en_to_zh-Hans/glossary.json`. Each entry maps a source term to its translation; add, remove, or edit entries as needed. Keep entries required by lorebook keywords.
 
-After editing, delete these four directories from the task directory: `glossary_subsets/`, `translations/`, `backfill/`, and `deduplicate_keys/`.
+After editing, remove `glossary_subsets/`, `translations/`, `review/`, `backfill/`, and `deduplicate_keys/` from the task directory.
 
 Keep `fields/`, `entities/`, and your edited `glossary.json`, then rerun the original command above. The tool reuses these artifacts and regenerates the glossary subsets, translations, and final card.
 
 After an interrupted run, rerun the same command to resume. Keep the input, languages, context, output directory, and other arguments unchanged.
 
+### Review existing translations
+
+Keep `fields/`, `glossary_subsets/`, and `translations/` in the same task directory. This command runs only review and leaves the initial translations and existing cards intact.
+
+```powershell
+.\st-character-card-translate.exe "C:\cards\card.json" --source-lang en --output-dir outputs --from-stage review --to-stage review
+```
+
+The tool reviews each text field and greeting separately. Within a lorebook chunk, `content` and `comment` have independent review loops. Each round compares the source with the latest translation and matches glossary terms against the remaining source text. Every item listed in `corrections` goes to the next round, even if its translation was unchanged. Review stops when the list is empty or the limit is reached. The last round’s corrections are always applied.
+
+- Inspect or edit the merged translation in `review/<original-filename>`.
+- Each round saves its input, edit instructions, revised translations, and stop reason. For example, the first round for the character description is in `review/data.description/text/round-1.json`. Lorebook chunks keep separate logs under `content/` and `comment/`. Issues may remain when the loop reaches the limit.
+
+Existing outputs are reused. After changing the initial translation or review settings, move the old `review/` directory aside and restart at `review`. To generate a new card, move any old `backfill/` and `deduplicate_keys/` directories aside and resume at `backfill`. You can also omit `--to-stage review` above to run review and all subsequent stages together. Keep the same configuration and glossary mode when resuming.
+
 ## How it works
 
-The workflow has seven stages. Only entity discovery and body text translation call the model:
+The workflow has eight stages. Entity discovery, translation, and review call the model.
 
 ```mermaid
 flowchart TD
@@ -108,10 +135,15 @@ flowchart TD
     C --> J["5. translate: Translate<br/>LLM translates body text; code replaces keywords<br/>Check lorebook entry count and IDs"]
     I --> J
     J --> K["translations/"]
-    A --> L["6. backfill: Fill in the original card"]
-    K --> L
+    K --> V["6. review: Check and correct translations<br/>Recheck only flagged items"]
+    C --> V
+    I --> V
+    V --> W["review/"]
+    A --> L["7. backfill: Fill in the original card"]
+    W --> L
+    K -. "max_rounds = 0" .-> L
     L --> M["backfill/original-filename.json"]
-    M --> N["7. deduplicate_keys: Deduplicate keywords"]
+    M --> N["8. deduplicate_keys: Deduplicate keywords"]
     N --> O["deduplicate_keys/original-filename.json"]
     Z["Optional context file (.txt)"] -.-> D
     Z -.-> J

@@ -20,6 +20,7 @@ def test_cross_chunk_terms_reach_body_and_keyword_translation(
         {"entities": [entity("Ailin", "艾琳"), entity("Ice Mage", "冰法师")]},
         {"entries": [{"id": 1, "content": "月影城的统治者是艾琳。", "comment": None}]},
         {"entries": [{"id": 2, "content": "艾琳是一位三百岁的冰法师。", "comment": None}]},
+        {"corrections": []}, {"corrections": []},
     ])
     monkeypatch.setattr(cli, "OpenAI", lambda **kwargs: client)
     arguments = [str(card), "--source-lang", "en", "--chunk-size", "1", "--output-dir", str(tmp_path / "outputs")]
@@ -37,7 +38,7 @@ def test_cross_chunk_terms_reach_body_and_keyword_translation(
     assert read_json(task / "deduplicate_keys" / card.name)["data"]["character_book"]["entries"][1]["keys"] == ["艾琳"]
     assert client.closed
     assert cli.main(arguments) == 0
-    assert len(client.calls) == 4
+    assert len(client.calls) == 6
 
 
 def test_eleven_greetings_blank_values_and_noncontinuous_world_ids(
@@ -59,6 +60,8 @@ def test_eleven_greetings_blank_values_and_noncontinuous_world_ids(
             return {"entities": [entity(term) for term in request.get("forced_terms", [])]}
         if name == "TextResponse":
             return {"text": "译" + request["text"]}
+        if name == "Review":
+            return {"corrections": []}
         return {"entries": [
             {"id": item["id"], "content": "译" + item["content"], "comment": item["comment"]}
             for item in request["entries"]
@@ -71,11 +74,12 @@ def test_eleven_greetings_blank_values_and_noncontinuous_world_ids(
     result = read_json(task / "deduplicate_keys" / card.name)["data"]
     assert result["alternate_greetings"] == ["译" + value if value.strip() else value for value in greetings]
     assert [item["id"] for item in result["character_book"]["entries"]] == [42, 7, 105]
-    assert len(client.calls) == 22  # Nine greetings and two world chunks, in each model stage.
+    assert len(client.calls) == 33  # Nine greetings and two world chunks, in each model stage.
     for index in (3, 4):
         filename = f"data.alternate_greetings_{index}.json"
         assert read_json(task / "entities" / filename) == []
         assert read_json(task / "translations" / filename) == {"text": greetings[index]}
+        assert read_json(task / "review" / filename) == {"text": greetings[index]}
     assert all("id" not in request and "entries" not in request for request in client.requests if "text" in request)
 
 
@@ -88,7 +92,7 @@ def test_empty_card_completes_all_stages(tmp_path, save_json, fake_client, monke
     task = tmp_path / "empty__en_to_zh-Hans"
     assert read_json(task / "deduplicate_keys" / card.name) == {"data": data}
     assert read_json(task / "glossary.json") == {}
-    for name in ("fields", "entities", "glossary_subsets", "translations", "backfill", "deduplicate_keys"):
+    for name in ("fields", "entities", "glossary_subsets", "translations", "review", "backfill", "deduplicate_keys"):
         assert (task / name).is_dir()
     assert not client.calls
 
@@ -97,7 +101,9 @@ def test_staged_manual_glossary_edit_controls_translation(
     tmp_path, save_json, fake_client, entity, monkeypatch, isolated_config,
 ):
     card = save_json(tmp_path / "card.json", {"data": {"description": "Ailin"}})
-    client = fake_client([{"entities": [entity("Ailin", "艾琳")]}, {"text": "アーリン"}])
+    client = fake_client([
+        {"entities": [entity("Ailin", "艾琳")]}, {"text": "アーリン"}, {"corrections": []},
+    ])
     monkeypatch.setattr(cli, "OpenAI", lambda **kwargs: client)
     args = [str(card), "--source-lang", "en", "--output-dir", str(tmp_path)]
     assert cli.main(args + ["--to-stage", "glossary"]) == 0
@@ -106,4 +112,38 @@ def test_staged_manual_glossary_edit_controls_translation(
     save_json(task / "glossary.json", {"Ailin": "アーリン"})
     assert cli.main(args + ["--from-stage", "subsets"]) == 0
     assert client.requests[1]["glossary"] == {"Ailin": "アーリン"}
+    assert client.requests[2]["glossary"] == {"Ailin": "アーリン"}
     assert read_json(task / "deduplicate_keys" / card.name)["data"]["description"] == "アーリン"
+
+
+@pytest.mark.parametrize("rounds", [0, 1])
+def test_review_only_then_backfill_selects_configured_version(
+    tmp_path, save_json, fake_client, monkeypatch, isolated_config, rounds,
+):
+    card = save_json(tmp_path / "card.json", {"data": {"description": "Hello"}})
+    task = tmp_path / "card__en_to_zh-Hans"
+    name = "data.description.json"
+    save_json(task / "fields" / name, {"text": "Hello"})
+    save_json(task / "translations" / name, {"text": "Hello"})
+    save_json(task / "glossary_subsets" / name, {"glossary": {}, "keywords_glossary": {}})
+    config = tmp_path / "test.toml"
+    config.write_text(f"[review]\nmax_rounds={rounds}\n", encoding="utf-8")
+    if not rounds:
+        save_json(task / "review" / name, {"text": "stale"})
+    client = fake_client([{"corrections": [
+        {"id": 1, "edit_instruction": "补译问候语。", "translation": "你好"},
+    ]}])
+    created = []
+
+    def create(**kwargs):
+        created.append(kwargs)
+        return client
+
+    monkeypatch.setattr(cli, "OpenAI", create)
+    args = [str(card), "--source-lang", "en", "--config-file", str(config), "--output-dir", str(tmp_path)]
+    assert cli.main(args + ["--from-stage", "review", "--to-stage", "review"]) == 0
+    assert not (task / "backfill").exists()
+    assert cli.main(args + ["--from-stage", "backfill"]) == 0
+    assert len(created) == len(client.calls) == rounds
+    result = read_json(task / "deduplicate_keys" / card.name)
+    assert result["data"]["description"] == ("你好" if rounds else "Hello")

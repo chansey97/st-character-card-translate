@@ -20,11 +20,13 @@ def test_stage_settings_merge_independently_by_field(tmp_path, isolated_config):
     isolated_config.parent.mkdir()
     isolated_config.write_text(
         '[discover]\nreasoning_effort = "high"\ntemperature = 0.3\n'
-        '[translate]\ntemperature = 0.7\n', encoding="utf-8",
+        '[translate]\ntemperature = 0.7\n[review]\nmax_rounds=2\ntemperatures=[1, 2]\n',
+        encoding="utf-8",
     )
     explicit = tmp_path / "explicit.toml"
     explicit.write_text(
-        '[discover]\ntemperature = 0\n[translate]\nreasoning_effort = "low"\n',
+        '[discover]\ntemperature = 0\n[translate]\nreasoning_effort = "low"\n'
+        '[review]\ntemperatures=[0.4]\n',
         encoding="utf-8",
     )
     settings = load_config(explicit)
@@ -32,6 +34,8 @@ def test_stage_settings_merge_independently_by_field(tmp_path, isolated_config):
     assert settings.discover.temperature == 0
     assert settings.translate.reasoning_effort == "low"
     assert settings.translate.temperature == 0.7
+    assert settings.review.max_rounds == 2
+    assert settings.review.temperatures == (0.4,)
 
 
 def test_defaults_do_not_create_user_config_or_load_cwd_or_env(tmp_path, isolated_config, monkeypatch):
@@ -47,6 +51,7 @@ def test_defaults_do_not_create_user_config_or_load_cwd_or_env(tmp_path, isolate
     for stage in (settings.discover, settings.translate):
         assert stage.reasoning_effort == "none"
         assert stage.temperature is None
+    assert settings.review == config.ReviewConfig("none", 3, (0, 0.2, 0.5))
     assert not isolated_config.parent.exists()
 
 
@@ -61,6 +66,10 @@ def test_defaults_do_not_create_user_config_or_load_cwd_or_env(tmp_path, isolate
     "[discover]\ntemperature=true", '[translate]\ntemperature="0"',
     "[translate]\ntemperature=-0.1", "[discover]\ntemperature=2.1",
     "[discover]\ntemperature=nan", "[translate]\ntemperature=inf",
+    "[review]\nmax_rounds=-1", "[review]\nmax_rounds=false", "[review]\nmax_rounds=2.5",
+    "[review]\ntemperatures=0", "[review]\ntemperatures=[true]", "[review]\ntemperature=0",
+    "[review]\ntemperatures=[0, 2.1]", "[review]\ntemperatures=[nan]", "[review]\ntemperatures=[-1]",
+    '[review]\nreasoning_effort=""',
 ])
 def test_each_invalid_lower_layer_fails_before_valid_override(tmp_path, isolated_config, contents):
     isolated_config.parent.mkdir()

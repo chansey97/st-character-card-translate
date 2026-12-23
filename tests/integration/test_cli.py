@@ -126,10 +126,12 @@ def test_consumed_corrupt_json_fails_and_keeps_prior_outputs(tmp_path, save_json
 
 
 @pytest.mark.parametrize("stages, expected", [
-    ("", [("none", None), ("none", None)]),
-    ('[translate]\ntemperature=0\n', [("none", None), ("none", 0)]),
+    ("", [("none", None), ("none", None), ("none", 0)]),
+    ('[translate]\ntemperature=0\n', [("none", None), ("none", 0), ("none", 0)]),
     ('[discover]\nreasoning_effort="high"\ntemperature=0.25\n'
-     '[translate]\nreasoning_effort="low"\ntemperature=2\n', [("high", 0.25), ("low", 2)]),
+     '[translate]\nreasoning_effort="low"\ntemperature=2\n'
+     '[review]\nreasoning_effort="medium"\ntemperatures=[]\n',
+     [("high", 0.25), ("low", 2), ("medium", None)]),
 ])
 def test_clients_use_config_and_reuse_does_not_wait(
     tmp_path, save_json, fake_client, isolated_config, monkeypatch, stages, expected,
@@ -139,7 +141,7 @@ def test_clients_use_config_and_reuse_does_not_wait(
     card = save_json(tmp_path / "card.json", {"data": {"description": "Hello"}})
     config_file = tmp_path / "explicit.toml"
     config_file.write_text('[openai]\nmodel="chosen"\nmax_retries=0\n' + stages, encoding="utf-8")
-    client = fake_client([{"entities": []}, {"text": "你好"}])
+    client = fake_client([{"entities": []}, {"text": "你好"}, {"corrections": []}])
     created, waits = [], []
 
     def create(**kwargs):
@@ -152,7 +154,7 @@ def test_clients_use_config_and_reuse_does_not_wait(
             "--config-file", str(config_file), "--delay-between-requests", ".1"]
     assert cli.main(args) == 0
     assert created == [{"base_url": "http://127.0.0.1:8317/v1", "api_key": "123456", "max_retries": 0}]
-    assert waits == [0.1, 0.1]
+    assert waits == [0.1, 0.1, 0.1]
     assert all(call["model"] == "chosen" for call in client.calls)
     for call, (effort, temperature) in zip(client.calls, expected, strict=True):
         assert call["reasoning_effort"] == effort
@@ -161,7 +163,7 @@ def test_clients_use_config_and_reuse_does_not_wait(
         else:
             assert call["temperature"] == temperature
     assert cli.main(args) == 0
-    assert waits == [0.1, 0.1]
+    assert waits == [0.1, 0.1, 0.1]
 
 
 def test_both_installed_entrypoints_have_same_help():

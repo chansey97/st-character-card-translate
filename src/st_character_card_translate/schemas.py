@@ -37,6 +37,16 @@ class EntriesResponse(StrictModel):
     entries: list[TranslatedEntry]
 
 
+class Correction(StrictModel):
+    id: int
+    edit_instruction: str
+    translation: str
+
+
+class Review(StrictModel):
+    corrections: list[Correction]
+
+
 class GlossarySubset(StrictModel):
     glossary: dict[str, str]
     keywords_glossary: dict[str, str]

@@ -12,3 +12,9 @@ reasoning_effort = "none"
 [translate]
 reasoning_effort = "none"
 # temperature = 0
+
+[review]
+reasoning_effort = "none"
+# Set max_rounds to 0 to skip review. Unlisted rounds use the service default.
+max_rounds = 3
+temperatures = [0, 0.2, 0.5]

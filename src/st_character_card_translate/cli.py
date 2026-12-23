@@ -1,4 +1,4 @@
-"""Command-line validation and inclusive seven-stage orchestration."""
+"""Command-line validation and inclusive stage orchestration."""
 
 import argparse
 import io
@@ -17,9 +17,13 @@ from .phase_deduplicate_keys import deduplicate_keys
 from .phase_discover_entities import discover_entities
 from .phase_extract_fields import extract_fields
 from .phase_generate_glossary_subsets import generate_glossary_subsets
+from .phase_review import review
 from .phase_translate import translate
 
-STAGES = ("extract", "discover", "glossary", "subsets", "translate", "backfill", "deduplicate_keys")
+STAGES = (
+    "extract", "discover", "glossary", "subsets", "translate", "review", "backfill",
+    "deduplicate_keys",
+)
 
 
 def _positive_integer(value: str) -> int:
@@ -90,6 +94,7 @@ def main(argv: list[str] | None = None) -> int:
     glossary = task_dir / "glossary.json"
     subsets = task_dir / "glossary_subsets"
     translations = task_dir / "translations"
+    reviewed = task_dir / "review"
     backfilled = task_dir / "backfill" / args.input_json.name
     final = task_dir / "deduplicate_keys" / args.input_json.name
     client = None
@@ -98,7 +103,10 @@ def main(argv: list[str] | None = None) -> int:
         with ExitStack() as stack:
             for stage in STAGES[start:end + 1]:
                 print(f"[{stage}] {task_dir}", flush=True)
-                if stage in ("discover", "translate") and client is None:
+                if stage == "review" and config.review.max_rounds == 0:
+                    print("[review] skipped: max_rounds = 0", flush=True)
+                    continue
+                if stage in ("discover", "translate", "review") and client is None:
                     client = stack.enter_context(OpenAI(
                         base_url=config.base_url, api_key=config.api_key,
                         max_retries=config.max_retries,
@@ -126,9 +134,18 @@ def main(argv: list[str] | None = None) -> int:
                         no_translate_glossary=args.no_translate_glossary,
                         delay_between_requests=args.delay_between_requests, options=config.translate,
                     )
+                elif stage == "review":
+                    review(
+                        fields, subsets, translations, reviewed,
+                        source_lang=args.source_lang, target_lang=args.target_lang,
+                        client=client, model=config.model,
+                        no_translate_glossary=args.no_translate_glossary,
+                        delay_between_requests=args.delay_between_requests, options=config.review,
+                    )
                 elif stage == "backfill":
                     backfill(
-                        args.input_json, translations, backfilled,
+                        args.input_json, reviewed if config.review.max_rounds else translations,
+                        backfilled,
                         input_encoding=args.input_encoding,
                     )
                 else:
