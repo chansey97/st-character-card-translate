@@ -211,7 +211,7 @@ def test_consumed_corrupt_json_fails_and_keeps_prior_outputs(tmp_path, save_json
      [("high", 0.25), ("low", 2), ("medium", None)]),
 ])
 def test_clients_use_config_and_reuse_does_not_wait(
-    tmp_path, save_json, fake_client, isolated_config, monkeypatch, stages, expected,
+    tmp_path, save_json, fake_client, isolated_config, openai_defaults, monkeypatch, stages, expected,
 ):
     from st_character_card_translate import llm
 
@@ -230,7 +230,9 @@ def test_clients_use_config_and_reuse_does_not_wait(
     args = [str(card), "--source-lang", "en", "--output-dir", str(tmp_path),
             "--config-file", str(config_file), "--delay-between-requests", ".1"]
     assert cli.main(args) == 0
-    assert created == [{"base_url": "http://127.0.0.1:8317/v1", "api_key": "123456", "max_retries": 0}]
+    assert created == [{
+        "base_url": openai_defaults["base_url"], "api_key": openai_defaults["api_key"], "max_retries": 0,
+    }]
     assert waits == [0.1, 0.1, 0.1]
     assert all(call["model"] == "chosen" for call in client.calls)
     for call, (effort, temperature) in zip(client.calls, expected, strict=True):

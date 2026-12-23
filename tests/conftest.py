@@ -1,4 +1,6 @@
 import json
+import tomllib
+from importlib.resources import files
 from types import SimpleNamespace
 
 import pytest
@@ -78,6 +80,12 @@ def entry():
 @pytest.fixture
 def model_args():
     return {"source_lang": "en", "target_lang": "zh-Hans", "model": "test-model"}
+
+
+@pytest.fixture
+def openai_defaults():
+    with files("st_character_card_translate").joinpath("config.default.toml").open("rb") as stream:
+        return tomllib.load(stream)["openai"]
 
 
 @pytest.fixture

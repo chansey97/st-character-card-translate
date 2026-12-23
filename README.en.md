@@ -30,7 +30,7 @@ Edit `config.toml` beside the executable, using your API service's URL, API key,
 
 ```toml
 [openai]
-base_url = "http://127.0.0.1:8317/v1"
+base_url = "http://127.0.0.1:8080/v1"
 api_key = "your-api-key"
 model = "your-model-name"
 max_retries = 2

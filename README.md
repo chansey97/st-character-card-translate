@@ -30,7 +30,7 @@
 
 ```toml
 [openai]
-base_url = "http://127.0.0.1:8317/v1"
+base_url = "http://127.0.0.1:8080/v1"
 api_key = "你的 API 密钥"
 model = "你的模型名称"
 max_retries = 2

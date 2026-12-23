@@ -214,13 +214,13 @@ st-character-card-translate INPUT_JSON --source-lang LANG [OPTIONS]
 
 可连接本地或远程的 OpenAI Compatible API 服务，通过 `base_url`、`api_key` 和 `model` 指定服务地址、密钥和模型。服务及所选模型须支持 Chat Completions 的严格 JSON Schema 结构化输出（`response_format.type="json_schema"`、`json_schema.strict=true`）。
 
-包内 `config.default.toml`：
+包内 `config.default.toml` 采用本机 Strata 配置。以下示例中的 API 密钥为占位符。
 
 ```toml
 [openai]
-base_url = "http://127.0.0.1:8317/v1"
-api_key = "123456"
-model = "gemini-3.8-flash-high"
+base_url = "http://127.0.0.1:8080/v1"
+api_key = "你的 API 密钥"
+model = "qwen3.8-flash-next-iq3_s"
 max_retries = 2
 
 # Leave temperature commented out to use the service default.

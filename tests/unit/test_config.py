@@ -4,7 +4,7 @@ from st_character_card_translate import config
 from st_character_card_translate.config import ConfigError, load_config
 
 
-def test_layered_overrides_allow_zero_retries(tmp_path, isolated_config):
+def test_layered_overrides_allow_zero_retries(tmp_path, isolated_config, openai_defaults):
     isolated_config.parent.mkdir()
     isolated_config.write_text('[openai]\nmodel = "user-model"\nmax_retries = 0\n', encoding="utf-8")
     explicit = tmp_path / "explicit.toml"
@@ -13,7 +13,7 @@ def test_layered_overrides_allow_zero_retries(tmp_path, isolated_config):
     assert settings.model == "user-model"
     assert settings.max_retries == 0
     assert settings.base_url == "http://localhost:9000/v1"
-    assert settings.api_key == "123456"
+    assert settings.api_key == openai_defaults["api_key"]
 
 
 def test_stage_settings_merge_independently_by_field(tmp_path, isolated_config):
@@ -38,15 +38,17 @@ def test_stage_settings_merge_independently_by_field(tmp_path, isolated_config):
     assert settings.review.temperatures == (0.4,)
 
 
-def test_defaults_do_not_create_user_config_or_load_cwd_or_env(tmp_path, isolated_config, monkeypatch):
+def test_defaults_do_not_create_user_config_or_load_cwd_or_env(
+    tmp_path, isolated_config, monkeypatch, openai_defaults,
+):
     monkeypatch.chdir(tmp_path)
     (tmp_path / "config.toml").write_text("invalid", encoding="utf-8")
     monkeypatch.setenv("OPENAI_API_KEY", "environment-must-not-override")
     monkeypatch.setenv("OPENAI_BASE_URL", "http://wrong.invalid")
     settings = load_config()
-    assert settings.api_key == "123456"
-    assert settings.base_url == "http://127.0.0.1:8317/v1"
-    assert settings.model == "gemini-3.8-flash-high"
+    assert settings.api_key == openai_defaults["api_key"]
+    assert settings.base_url == openai_defaults["base_url"]
+    assert settings.model == openai_defaults["model"]
     assert settings.max_retries == 2
     for stage in (settings.discover, settings.translate):
         assert stage.reasoning_effort == "none"
@@ -117,7 +119,9 @@ def portable_config(tmp_path, monkeypatch):
     return executable_dir / "config.toml"
 
 
-def test_portable_uses_executable_directory_and_explicit_field_overrides(tmp_path, portable_config, monkeypatch):
+def test_portable_uses_executable_directory_and_explicit_field_overrides(
+    tmp_path, portable_config, monkeypatch, openai_defaults,
+):
     monkeypatch.chdir(tmp_path)
     (tmp_path / "config.toml").write_text("invalid cwd config", encoding="utf-8")
     internal = portable_config.parent / "_internal"
@@ -133,13 +137,13 @@ def test_portable_uses_executable_directory_and_explicit_field_overrides(tmp_pat
     assert settings.model == "explicit-model"
     assert settings.base_url == "http://localhost:9000/v1"
     assert settings.max_retries == 0
-    assert settings.api_key == "123456"
+    assert settings.api_key == openai_defaults["api_key"]
 
 
-def test_missing_portable_config_uses_defaults_without_creating_file(portable_config):
+def test_missing_portable_config_uses_defaults_without_creating_file(portable_config, openai_defaults):
     settings = load_config()
-    assert settings.model == "gemini-3.8-flash-high"
-    assert settings.api_key == "123456"
+    assert settings.model == openai_defaults["model"]
+    assert settings.api_key == openai_defaults["api_key"]
     assert settings.max_retries == 2
     assert not portable_config.exists()
 
