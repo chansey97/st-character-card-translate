@@ -95,7 +95,7 @@ def main(argv: list[str] | None = None) -> int:
     glossary = task_dir / "glossary.json"
     subsets = task_dir / "glossary_subsets"
     translations = task_dir / "translations"
-    reviewed = task_dir / "review"
+    review_dir = task_dir / "review"
     backfilled = task_dir / "backfill" / args.input_json.name
     final = task_dir / "deduplicate_keys" / args.input_json.name
     client = None
@@ -137,7 +137,7 @@ def main(argv: list[str] | None = None) -> int:
                         )
                     elif stage == "review":
                         review(
-                            fields, subsets, translations, reviewed,
+                            fields, subsets, translations, review_dir,
                             source_lang=args.source_lang, target_lang=args.target_lang,
                             client=client, model=config.model,
                             no_translate_glossary=args.no_translate_glossary,
@@ -145,7 +145,7 @@ def main(argv: list[str] | None = None) -> int:
                         )
                     elif stage == "backfill":
                         backfill(
-                            args.input_json, reviewed if config.review.max_rounds else translations,
+                            args.input_json, review_dir / "final" if config.review.max_rounds else translations,
                             backfilled,
                             input_encoding=args.input_encoding,
                         )

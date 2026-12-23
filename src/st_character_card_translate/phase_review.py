@@ -52,12 +52,12 @@ def _load_file(
 
 
 def _review_field(
-    path: Path, state: _ReviewFile, key: str, number: int, *, last_round: bool,
+    path: Path, records: dict, state: _ReviewFile, key: str, number: int, *, last_round: bool,
     source_lang: str, target_lang: str, client, model: str,
     delay_between_requests: float, options: StageConfig,
 ) -> tuple[int, int]:
     pending = state.pending[key]
-    saved = path.exists()
+    saved = key in records
     details = {"reused": "yes"} if saved else {}
     with (
         stage_context("review", path),
@@ -72,7 +72,7 @@ def _review_field(
             ],
         }
         if saved:
-            record = read_json(path)
+            record = records[key]
             if record["request"] != request:
                 raise ValueError("Saved review input differs from the current input")
             response = Review.model_validate(record["response"]).model_dump()
@@ -100,14 +100,16 @@ def _review_field(
             stop = "bound"
         if not saved:
             path.parent.mkdir(parents=True, exist_ok=True)
-            write_json(path, {
+            records[key] = {
                 "round": number, "model": model, "reasoning_effort": options.reasoning_effort,
                 "temperature": options.temperature, "request": request, "response": response,
                 "changed_ids": changed, "stop": stop,
                 "reviewed": [
                     {"id": id_, "translation": state.targets[id_][key]} for id_ in state.sources[key]
                 ],
-            })
+            }
+            # Persist each field before requesting the next one in this file.
+            write_json(path, records)
         summary.update(corrections=len(edits), changed=len(changed))
         if stop:
             del state.pending[key]
@@ -125,9 +127,10 @@ def review(
 ) -> list[Path]:
     if options.max_rounds == 0:
         return []
+    final_dir = review_dir / "final"
     with stage_context("review", fields_dir):
         paths = json_files(fields_dir)
-        review_dir.mkdir(parents=True, exist_ok=True)
+        final_dir.mkdir(parents=True, exist_ok=True)
     if not paths:
         print_progress("review", 0, 0)
         return []
@@ -135,6 +138,7 @@ def review(
     # Load each draft on its first turn. Only unfinished files stay in memory.
     active: dict[Path, _ReviewFile | None] = dict.fromkeys(paths)
     for number in range(1, options.max_rounds + 1):
+        round_dir = review_dir / f"round-{number}"
         temperature = (
             options.temperatures[number - 1] if number <= len(options.temperatures) else None
         )
@@ -147,7 +151,7 @@ def review(
             next_round = {}
             summary.update(items=0, corrections=0, changed=0)
             for index, (path, state) in enumerate(active.items(), start=1):
-                output = review_dir / path.name
+                output = final_dir / path.name
                 progress = f"      [review] {index}/{len(active)} {path.name}"
                 if state is None and output.exists():
                     print_status(f"{progress} (skipped: exists)")
@@ -158,11 +162,14 @@ def review(
                             path, translations_dir, glossary_subsets_dir, no_translate_glossary,
                         )
                     print_status(progress if state.pending else f"{progress} (skipped: no text)")
+                    checkpoint = round_dir / path.name
+                    records = read_json(checkpoint) if checkpoint.exists() else {}
+                    if not isinstance(records, dict) or records.keys() - state.pending.keys():
+                        raise ValueError(f"Unexpected review fields in {checkpoint}")
                     for key in list(state.pending):
-                        record = review_dir / path.stem / key / f"round-{number}.json"
                         summary["items"] += len(state.pending[key])
                         corrections, changed = _review_field(
-                            record, state, key, number, last_round=last_round,
+                            checkpoint, records, state, key, number, last_round=last_round,
                             source_lang=source_lang, target_lang=target_lang, client=client,
                             model=model, delay_between_requests=delay_between_requests,
                             options=round_options,
@@ -177,4 +184,4 @@ def review(
                 summary["stop"] = "bound" if summary["corrections"] else "empty"
                 break
             active = next_round
-    return [review_dir / path.name for path in paths]
+    return [final_dir / path.name for path in paths]

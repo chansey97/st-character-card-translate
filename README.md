@@ -112,10 +112,12 @@ temperatures = [0, 0.2, 0.5]
 
 每轮对照原文与当前译文，重新匹配词汇表。凡列入 `corrections` 的条目都进入下一轮，即使译文未变。所有文件的清单均为空或达到轮数上限时停止，最后一轮的修正仍会生效。
 
-- `review/` 下与初译同名的 JSON 文件保存合并后的译文，可直接检查或编辑。
-- 每轮的记录包含输入、修正指令、译文和停止原因。例如，角色描述的首轮记录保存在 `review/data.description/text/round-1.json`。世界书分片的记录分别放在 `content/` 和 `comment/` 下。达到上限时仍可能有漏译。
+- `review/round-N/` 只保存第 N 轮实际审校的文件，文件名与初译相同。例如，`review/round-1/data.description.json` 的 `text` 字段记录首轮输入、修正指令、译文和停止原因。世界书分片的 `content` 和 `comment` 记录保存在同一个 JSON 文件中，每个字段审完即保存。
+- `review/final/` 保存供回填使用的完整译文，文件名和结构与 `translations/` 一致。没有待审文本的文件也会原样保留。达到轮数上限时仍可能有漏译，可在这里检查或编辑。
 
-程序会复用已有产物。更换审校设置或修改初译后，先移走旧的 `review/`，再从 `review` 开始。要生成新卡，移走旧的 `backfill/` 和 `deduplicate_keys/`，从 `backfill` 继续。也可在上面的命令中省略 `--to-stage review`，一次完成审校和后续阶段。续跑时请保持相同配置及术语模式。
+审校中断后，用相同配置及术语模式重新运行即可。程序会跳过 `review/final/` 中已有的文件，复用未完成文件中已保存的字段记录。
+
+更换审校设置后，移走整个 `review/` 再重新审校。如果只修改了一份初译，只需移走 `review/round-N/` 各轮目录和 `review/final/` 中的同名文件。要生成新卡，移走旧的 `backfill/` 和 `deduplicate_keys/`，从 `backfill` 继续。也可在上面的命令中省略 `--to-stage review`，一次完成审校和后续阶段。
 
 ## 工作原理
 
@@ -138,7 +140,8 @@ flowchart TD
     K --> V["6. review：审校并修复漏译<br/>只复审上一轮列出的条目"]
     C --> V
     I --> V
-    V --> W["review/"]
+    V --> T["review/round-N/"]
+    V --> W["review/final/"]
     A --> L["7. backfill：回填原卡"]
     W --> L
     K -. "max_rounds = 0" .-> L

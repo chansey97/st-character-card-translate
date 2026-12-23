@@ -114,10 +114,12 @@ The first round processes all files in filename order. Each subsequent round sta
 
 Each round compares the source with the latest translation and matches glossary terms against the remaining source text. Every item listed in `corrections` goes to the next round, even if its translation was unchanged. Review stops when all correction lists are empty or the round limit is reached. The last round’s corrections are always applied.
 
-- Inspect or edit the merged translation in `review/<original-filename>`.
-- Each round saves its input, edit instructions, revised translations, and stop reason. For example, the first round for the character description is in `review/data.description/text/round-1.json`. Lorebook chunks keep separate logs under `content/` and `comment/`. Issues may remain when the loop reaches the limit.
+- `review/round-N/` contains only the files reviewed in round N, using the same filenames as the initial translations. For example, the `text` field in `review/round-1/data.description.json` records the first round’s input, edit instructions, translations, and stop reason. Each lorebook chunk stores its `content` and `comment` records in one JSON file. Each field is saved as soon as its review finishes.
+- `review/final/` contains the complete translations used for backfill, with the same filenames and structure as `translations/`. Files with no text to review are copied unchanged. Some issues may remain at the round limit. You can inspect or edit the translations here.
 
-Existing outputs are reused. After changing the initial translation or review settings, move the old `review/` directory aside and restart at `review`. To generate a new card, move any old `backfill/` and `deduplicate_keys/` directories aside and resume at `backfill`. You can also omit `--to-stage review` above to run review and all subsequent stages together. Keep the same configuration and glossary mode when resuming.
+After an interruption, rerun the command with the same configuration and glossary mode. Review skips files already in `review/final/` and reuses saved field records for unfinished files.
+
+If you change review settings, move the entire `review/` directory aside before restarting review. If you edit just one initial translation, move only the matching file out of each `review/round-N/` directory and `review/final/`. To generate a new card, move any old `backfill/` and `deduplicate_keys/` directories aside and resume at `backfill`. You can also omit `--to-stage review` above to run review and all subsequent stages together.
 
 ## How it works
 
@@ -140,7 +142,8 @@ flowchart TD
     K --> V["6. review: Check and correct translations<br/>Recheck only flagged items"]
     C --> V
     I --> V
-    V --> W["review/"]
+    V --> T["review/round-N/"]
+    V --> W["review/final/"]
     A --> L["7. backfill: Fill in the original card"]
     W --> L
     K -. "max_rounds = 0" .-> L

@@ -79,7 +79,8 @@ def test_eleven_greetings_blank_values_and_noncontinuous_world_ids(
         filename = f"data.alternate_greetings_{index}.json"
         assert read_json(task / "entities" / filename) == []
         assert read_json(task / "translations" / filename) == {"text": greetings[index]}
-        assert read_json(task / "review" / filename) == {"text": greetings[index]}
+        assert read_json(task / "review/final" / filename) == {"text": greetings[index]}
+        assert not (task / "review/round-1" / filename).exists()
     assert all("id" not in request and "entries" not in request for request in client.requests if "text" in request)
 
 
@@ -92,7 +93,9 @@ def test_empty_card_completes_all_stages(tmp_path, save_json, fake_client, monke
     task = tmp_path / "empty__en_to_zh-Hans"
     assert read_json(task / "deduplicate_keys" / card.name) == {"data": data}
     assert read_json(task / "glossary.json") == {}
-    for name in ("fields", "entities", "glossary_subsets", "translations", "review", "backfill", "deduplicate_keys"):
+    for name in (
+        "fields", "entities", "glossary_subsets", "translations", "review/final", "backfill", "deduplicate_keys",
+    ):
         assert (task / name).is_dir()
     assert not client.calls
 
@@ -129,7 +132,7 @@ def test_review_only_then_backfill_selects_configured_version(
     config = tmp_path / "test.toml"
     config.write_text(f"[review]\nmax_rounds={rounds}\n", encoding="utf-8")
     if not rounds:
-        save_json(task / "review" / name, {"text": "stale"})
+        save_json(task / "review/final" / name, {"text": "stale"})
     client = fake_client([{"corrections": [
         {"id": 1, "edit_instruction": "补译问候语。", "translation": "你好"},
     ]}])
@@ -146,6 +149,8 @@ def test_review_only_then_backfill_selects_configured_version(
     assert "[stage 6/8] review END | elapsed=" in progress
     if rounds:
         assert "stop=bound" in progress
+        assert read_json(task / "review/round-1" / name)["text"]["stop"] == "bound"
+        assert read_json(task / "review/final" / name) == {"text": "你好"}
     else:
         assert "status=skipped | max_rounds=0" in progress
         assert "[round " not in progress

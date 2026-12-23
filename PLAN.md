@@ -32,7 +32,8 @@ flowchart TD
     K --> V["6. review：审校并修复漏译<br/>只复审上一轮列出的条目"]
     C --> V
     I --> V
-    V --> W["review/"]
+    V --> T["review/round-N/"]
+    V --> W["review/final/"]
     A --> L["7. backfill：回填原卡"]
     W --> L
     K -. "max_rounds = 0" .-> L
@@ -60,7 +61,7 @@ flowchart TD
 - `character_book.entries` 按条目数分片；`alternate_greetings` 的每个字符串单独按普通字段处理；其他字段整体处理，均不因文本长度自动拆分。
 - 审校只发送当前待审项的原文和最新译文，不附加历史对话。
 - 所有阶段产物均为 JSON；背景文件仍可使用文本格式。
-- 文件存在即跳过生成，不自动补跑上游、不自动删除下游产物。
+- 目标文件存在即跳过生成。审校以 `review/final/` 中的文件为准。不自动补跑上游或删除下游产物。
 - 不引入 hash、断点框架、业务重试、原子写入、词形还原或别名归并。
 
 ### 1.2 关键词与术语一致性
@@ -170,7 +171,7 @@ st-character-card-translate examples/main_the-shining-stone-3ab47f90d0c6_json.js
 st-character-card-translate examples/main_the-shining-stone-3ab47f90d0c6_json.json --source-lang en --from-stage review --to-stage review
 ```
 
-检查或编辑审校后的译文，从回填阶段继续
+检查或编辑 `review/final/` 中的译文，从回填阶段继续
 
 ```console
 st-character-card-translate examples/main_the-shining-stone-3ab47f90d0c6_json.json --source-lang en --from-stage backfill
@@ -262,7 +263,7 @@ temperatures = [0, 0.2, 0.5]
 
 ### 2.5 复用规则
 
-所有阶段均只按目标文件是否存在决定跳过，不为此读取或检查文件内容。
+各阶段按目标文件是否存在决定跳过，不为此读取或检查文件内容。审校以 `review/final/` 中的同名文件为完成标记。文件尚未完成时，按轮次和字段复用已保存的审校记录，详见 [5.6](#56-阶段六审校与修复-review)。
 
 使用上游产物时正常读取，损坏 JSON 此时才报错。各阶段不预先审计整个任务的产物完整性。例如，构建 glossary 只汇总实际存在的实体文件。
 
@@ -282,11 +283,11 @@ temperatures = [0, 0.2, 0.5]
 | entities | 删除 glossary 及其全部下游，从 `glossary` 继续 |
 | 全局 glossary | 删除 glossary_subsets、translations、review、回填卡、去重卡，从 `subsets` 继续 |
 | 子集文件结构或生成规则 | 删除 glossary_subsets、translations、review、回填卡、去重卡，从 `subsets` 继续 |
-| 某个子集文件中的 glossary 或 keywords_glossary | 保留该子集；删除同名初译、同名审校文件及轮次目录、回填卡、去重卡，从 `translate` 继续 |
+| 某个子集文件中的 glossary 或 keywords_glossary | 保留该子集，删除 `translations/`、各轮 `review/round-N/` 和 `review/final/` 中的同名文件以及回填卡、去重卡，从 `translate` 继续 |
 | 术语模式、翻译提示词 | 删除 translations、review、回填卡、去重卡，从 `translate` 继续 |
-| 某个 translations 文件 | 删除同名审校文件及轮次目录、回填卡、去重卡，从 `review` 继续 |
+| 某个 translations 文件 | 删除各轮 `review/round-N/` 和 `review/final/` 中的同名文件以及回填卡、去重卡，从 `review` 继续 |
 | 审校提示词、推理强度、轮数或温度 | 删除 review、回填卡、去重卡，从 `review` 继续 |
-| 手动编辑 review 中的最终译文，或关闭审校后编辑初译 | 删除回填卡、去重卡，从 `backfill` 继续 |
+| 手动编辑 `review/final/` 中的译文，或关闭审校后编辑初译 | 删除回填卡、去重卡，从 `backfill` 继续 |
 | 回填卡 | 删除去重卡，从 `deduplicate_keys` 继续 |
 | 最终去重卡 | 保留编辑后的文件即可 |
 
@@ -340,21 +341,25 @@ main_the-shining-stone-3ab47f90d0c6_json__en_to_zh-Hans/
 │   ├── data.character_book.entries_000001_000010.json
 │   └── ...
 ├── review/
-│   ├── data.description.json        # 审校后的完整译文，结构与初译相同
-│   ├── data.description/text/round-1.json
-│   ├── data.character_book.entries_000001_000010.json
-│   ├── data.character_book.entries_000001_000010/
-│   │   ├── content/round-1.json
-│   │   ├── content/round-2.json
-│   │   └── comment/round-1.json
-│   └── ...
+│   ├── round-1/                    # 首轮实际审校的文件
+│   │   ├── data.description.json
+│   │   ├── data.alternate_greetings_0.json
+│   │   ├── data.character_book.entries_000001_000010.json
+│   │   └── ...
+│   ├── round-2/                    # 本例只有一个分片需要复审
+│   │   └── data.character_book.entries_000001_000010.json
+│   └── final/                      # 供回填使用，结构与初译相同
+│       ├── data.description.json
+│       ├── data.alternate_greetings_0.json
+│       ├── data.character_book.entries_000001_000010.json
+│       └── ...
 ├── backfill/
 │   └── main_the-shining-stone-3ab47f90d0c6_json.json
 └── deduplicate_keys/
     └── main_the-shining-stone-3ab47f90d0c6_json.json
 ```
 
-同一个待译文件在 `fields`、`entities`、`glossary_subsets`、`translations`、`review` 中使用相同 JSON 文件名，由目录名区分用途。`backfill` 保存未去重的完整卡，`deduplicate_keys` 保存最终卡，两者均保留原文件名。
+同一个待译文件在 `fields/`、`entities/`、`glossary_subsets/`、`translations/`、`review/round-N/` 和 `review/final/` 中使用相同 JSON 文件名，由目录名区分用途。`backfill/` 保存未去重的完整卡，`deduplicate_keys/` 保存最终卡，两者均保留原文件名。
 
 不同目录中的同名输入，如果语言组合相同，仍会得到相同任务目录名。这种情况下，用户应通过不同输出父目录区分，不引入路径 hash。
 
@@ -1225,9 +1230,15 @@ for position, (entry, translated) in enumerate(
 2. 某字段清单为空时，该字段完成审校。文件内所有字段都完成后，立即写出该文件的最终译文。其余文件在下一轮仅复审清单中的条目，保持原顺序。即使修正译文与输入完全相同，也继续复审。
 3. 本轮所有文件处理完后，若没有修正项则结束审校，记为 `empty`。若仍有修正项但已达到 `max_rounds`，保留最后一轮修正并记为 `bound`。达到上限并不表示所有问题都已解决。模型漏报的条目没有下一轮复审机会。
 
-每轮保存 `review/<文件名去掉 .json>/<text、content 或 comment>/round-N.json`，包含轮次、模型、推理强度、温度、请求（含词汇表）、响应、实际变化的 `changed_ids`、停止原因 `stop` 和本字段全部非空原文对应的最新译文 `reviewed`。未传温度时记录为 `null`。未结束时 `stop` 为 `null`。
+#### 轮次记录与最终译文
 
-文件全部审校完成后写入 `review/<同名文件>`，结构与初译一致。目标已存在时跳过该文件。若中断后只有部分轮次产物，按轮读取已保存的响应并重新合并，避免重复请求。若记录内的请求正文与当前输入不符则报错。修改配置、提示词或上游文件时，按 [2.6](#26-修改后的清理与续跑) 清理相关产物。
+`review/round-N/<同名文件>` 保存第 N 轮的审校记录，N 从 1 开始。每轮只保存实际审校的文件和字段。首个字段通过校验后才创建该轮目录。普通字段和开场白使用顶层键 `text`。世界书分片使用 `content` 和 `comment`，每个字段审完后立即写入同一 JSON 文件，保留已保存的字段。若下一轮只需复审注释，该轮文件就只有 `comment`。
+
+每个字段的记录包含 `round`、`model`、`reasoning_effort`、`temperature`、请求 `request`（含词汇表）、响应 `response`、实际变化的 `changed_ids`、停止原因 `stop` 和本字段全部非空原文对应的最新译文 `reviewed`。未传温度时 `temperature` 为 `null`。仍需复审时 `stop` 为 `null`。
+
+文件完成后写入 `review/final/<同名文件>`，结构与初译一致。没有待审文本的文件直接保存初译。阶段返回 `review/final/` 中的文件路径列表。
+
+续跑时跳过已有最终译文的文件。其余文件按轮次读取已保存的字段响应并重新合并，只请求尚未完成的字段。若记录内的请求正文与当前输入不符则报错。修改配置、提示词或上游文件时，按 [2.6](#26-修改后的清理与续跑) 清理相关产物。
 
 #### 审校系统提示词
 
@@ -1252,7 +1263,7 @@ for position, (entry, translated) in enumerate(
 
 ### 5.7 阶段七：回填原卡 `backfill`
 
-输入为原卡和审校后的 `review/` 译文文件。设置 `review.max_rounds = 0` 时直接读取 `translations/`，忽略已有审校结果。单独运行回填时也遵循此配置。产物为完成回填后的完整角色卡 JSON，保存到 `backfill/<原文件名>`。目标存在时跳过。
+输入为原卡和 `review/final/` 中的完整译文。设置 `review.max_rounds = 0` 时直接读取 `translations/`，忽略已有审校结果。单独运行回填时也遵循此配置。产物为完成回填后的完整角色卡 JSON，保存到 `backfill/<原文件名>`。目标存在时跳过。
 
 重新读取原卡作为底稿：
 
@@ -1318,7 +1329,7 @@ for position, (entry, translated) in enumerate(
 | 关键词替换 | 从 keywords_glossary 按完整原关键词精确查表、缺映射失败、保持数量顺序；保留术语模式不采用其译名；无正文仍替换关键词 |
 | 翻译术语请求 | 默认模式只发送 subset["glossary"]，保留术语模式只发送其键；keywords_glossary 不进入请求；正文未命中但有关键词时分别发送空词典或空清单 |
 | 模型契约 | 普通文本实体请求及其完整提示词均不包含 forced_terms；世界书实体请求包含 forced_terms，无非空白关键词时为空清单，强制实体规则仅出现在世界书类型提示词中；每条开场白与普通字段共用 text 请求、提示词及响应 Schema，两类实体响应均保持九字段结构；请求不包含文件路径或文件名序号；世界书翻译响应只含 id/content/comment，数量或逐项 id 不符、null 位置错误时停止；空白文本由程序恢复 |
-| 审校 | 原样修正继续复审，清单为空提前结束，达到上限仍应用修正。校验标识、词汇表收缩、逐轮温度、保留原词、空字段、分轮复用及关闭审校 |
+| 审校 | 原样修正继续复审，清单为空提前结束，达到上限仍应用修正。校验标识、词汇表收缩、逐轮温度、保留原词、空字段、分轮保存、同一分片内按字段续跑、最终译文回填及关闭审校 |
 | 回填与去重 | 开场白按原数组位置读取同序号文件中的 text；世界书按译文文件名排序拼接，再按原位置回填；不按 id 查找、排序或重查数量；缺目标文件或世界书译文不足时停止且不输出新卡；精确稳定去重；不跨数组或条目去重 |
 | 复用与失败 | 存在即跳过；使用损坏文件时报错；保留已有产物；空任务可完成八阶段 |
 | CLI 与配置 | chunk-size 默认 10，显式指定时只接受一个正整数，缺值、多值或非正值均报错；非法阶段区间；语言字符检查；配置逐层覆盖、错误定位、零重试；源码与 frozen 模式的第二层路径隔离、缺失配置跳过、显式配置优先；首次调用前等待、复用不等待 |

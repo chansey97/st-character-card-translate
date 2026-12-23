@@ -51,7 +51,14 @@ def test_rounds_span_files_and_only_revisit_pending_fields(
     assert [[e["translation"] for e in q["entries"]] for q in client.requests] == [
         ["Red", "Green"], ["Note"], ["Hello"], ["嗨"], ["红"], ["Hello"], ["你好"],
     ]
-    assert [p.name for p in outputs] == [WORLD, TEXT, "data.first_mes.json"]
+    root = tmp_path / "review"
+    names = [WORLD, TEXT, "data.first_mes.json"]
+    assert outputs == [root / "final" / name for name in names]
+    assert {p.name for p in root.iterdir()} == {"round-1", "round-2", "round-3", "final"}
+    for number, expected in enumerate([names, [WORLD, TEXT], [TEXT]], start=1):
+        assert sorted(p.name for p in (root / f"round-{number}").iterdir()) == expected
+    assert read_json(root / "round-1" / TEXT)["text"]["request"] == client.requests[2]
+    assert set(read_json(root / "round-2" / WORLD)) == {"content"}
     assert read_json(outputs[0]) == [{**rows[0], "content": "红"}, rows[1]]
     assert read_json(outputs[1]) == {"text": "你好"}
     lines = capsys.readouterr().out.splitlines()
@@ -78,10 +85,10 @@ def test_resume_mid_round_replays_only_unfinished_files(tmp_path, save_json, fak
         corrections((1, "描述")), corrections((1, "开场")), corrections(),
         corrections((1, "新描述")), RuntimeError("interrupted"),
     ])
-    with pytest.raises(StageError, match="round-2.json"):
+    with pytest.raises(StageError, match=r"round-2.*data\.first_mes\.json"):
         run(tmp_path, client, **model_args)
-    assert (tmp_path / "review/data.scenario.json").exists()
-    assert not (tmp_path / "review" / TEXT).exists()
+    assert (tmp_path / "review/final/data.scenario.json").exists()
+    assert not (tmp_path / "review/final" / TEXT).exists()
     resumed = fake_client([corrections(), corrections()])
     outputs = run(tmp_path, resumed, **model_args)
     assert resumed.calls[0] == client.calls[-1]
@@ -119,10 +126,10 @@ def test_unchanged_corrections_continue_and_only_pending_sources_match_glossary(
         {**initial[0], "content": "艾琳"}, {**initial[1], "content": "贝塔"}, initial[2],
     ]
     assert read_json(tmp_path / "translations" / WORLD) == initial
-    folder = result.parent / result.stem / "content"
-    assert read_json(folder / "round-1.json")["changed_ids"] == [42]
-    assert read_json(folder / "round-3.json")["stop"] == "bound"
-    assert read_json(folder / "round-3.json")["reviewed"] == [
+    assert read_json(tmp_path / "review/round-1" / WORLD)["content"]["changed_ids"] == [42]
+    last = read_json(tmp_path / "review/round-3" / WORLD)["content"]
+    assert last["stop"] == "bound"
+    assert last["reviewed"] == [
         {"id": 42, "translation": "艾琳"}, {"id": 7, "translation": "贝塔"},
         {"id": 105, "translation": "Gamma"},
     ]
@@ -145,7 +152,34 @@ def test_comments_are_independent_and_duplicate_ids_keep_original_positions(
     ]
     assert [c["temperature"] for c in client.calls] == [0, 0, 0.2]
     assert read_json(result) == [rows[0], {**rows[1], "comment": "太阳"}, rows[2]]
-    assert read_json(result.parent / result.stem / "content/round-1.json")["stop"] == "empty"
+    first = read_json(tmp_path / "review/round-1" / WORLD)
+    assert first["content"]["stop"] == "empty"
+    assert first["comment"]["response"] == corrections((2, "太阳"))
+    assert set(read_json(tmp_path / "review/round-2" / WORLD)) == {"comment"}
+    assert not (tmp_path / "review/round-3").exists()
+
+
+def test_resume_between_lorebook_fields_keeps_completed_content(
+    tmp_path, save_json, entry, fake_client, model_args,
+):
+    rows = [entry(7, content="Moon", comment="Note")]
+    prepare(tmp_path, save_json, WORLD, rows, rows, {})
+    client = fake_client([corrections((7, "月亮")), RuntimeError("interrupted")])
+    with pytest.raises(StageError, match="interrupted"):
+        run(tmp_path, client, **model_args)
+    checkpoint = tmp_path / "review/round-1" / WORLD
+    partial = read_json(checkpoint)
+    assert set(partial) == {"content"}
+    assert not (tmp_path / "review/final" / WORLD).exists()
+
+    resumed = fake_client([corrections(), corrections()])
+    result = run(tmp_path, resumed, **model_args)[0]
+    assert resumed.calls[0] == client.calls[-1]
+    assert resumed.requests[1]["entries"] == [{"id": 7, "source": "Moon", "translation": "月亮"}]
+    first = read_json(checkpoint)
+    assert first["content"] == partial["content"]
+    assert first["comment"]["stop"] == "empty"
+    assert read_json(result) == [{**rows[0], "content": "月亮"}]
 
 
 def test_resume_partial_round_keeps_identical_reply_and_omits_unspecified_temperature(
@@ -154,9 +188,9 @@ def test_resume_partial_round_keeps_identical_reply_and_omits_unspecified_temper
     prepare(tmp_path, save_json, TEXT, {"text": "Hello"}, {"text": "Hello"}, {})
     options = ReviewConfig("high", 3, (0,))
     client = fake_client([corrections((1, "Hello")), RuntimeError("interrupted")])
-    with pytest.raises(StageError, match="round-2.json"):
+    with pytest.raises(StageError, match=r"round-2.*data\.description\.json"):
         run(tmp_path, client, options=options, **model_args)
-    assert not (tmp_path / "review" / TEXT).exists()
+    assert not (tmp_path / "review/final" / TEXT).exists()
     resumed = fake_client([corrections((1, "你好")), corrections()])
     output = run(tmp_path, resumed, options=options, **model_args)[0]
     progress = capsys.readouterr().out
@@ -176,9 +210,19 @@ def test_resume_partial_round_keeps_identical_reply_and_omits_unspecified_temper
 ])
 def test_invalid_corrections_do_not_create_a_checkpoint(tmp_path, save_json, fake_client, model_args, bad):
     prepare(tmp_path, save_json, TEXT, {"text": "Hello"}, {"text": "Hello"}, {})
-    with pytest.raises(StageError, match="round-1.json"):
+    with pytest.raises(StageError, match=r"round-1.*data\.description\.json"):
         run(tmp_path, fake_client([bad]), **model_args)
     assert not list((tmp_path / "review").rglob("*.json"))
+
+
+def test_unexpected_fields_in_round_file_are_not_overwritten(tmp_path, save_json, fake_client, model_args):
+    prepare(tmp_path, save_json, TEXT, {"text": "Hello"}, {"text": "你好"}, {})
+    checkpoint = save_json(tmp_path / "review/round-1" / TEXT, {"content": {}})
+    client = fake_client()
+    with pytest.raises(StageError, match="Unexpected review fields"):
+        run(tmp_path, client, **model_args)
+    assert read_json(checkpoint) == {"content": {}}
+    assert not client.calls
 
 
 def test_invalid_draft_alignment_fails_before_review(tmp_path, save_json, fake_client, model_args, entry):
@@ -194,14 +238,14 @@ def test_stale_partial_review_does_not_overwrite_a_new_draft(
 ):
     prepare(tmp_path, save_json, TEXT, {"text": "Hello"}, {"text": "Hello"}, {})
     first = fake_client([corrections((1, "你好")), RuntimeError("interrupted")])
-    with pytest.raises(StageError, match="round-2.json"):
+    with pytest.raises(StageError, match="round-2"):
         run(tmp_path, first, **model_args)
     save_json(tmp_path / "translations" / TEXT, {"text": "您好"})
     client = fake_client()
     with pytest.raises(StageError, match="Saved review input differs"):
         run(tmp_path, client, **model_args)
     assert not client.calls
-    assert not (tmp_path / "review" / TEXT).exists()
+    assert not (tmp_path / "review/final" / TEXT).exists()
 
 
 def test_blank_bodies_preserve_translated_keywords_without_model_call(
@@ -215,4 +259,5 @@ def test_blank_bodies_preserve_translated_keywords_without_model_call(
     assert read_json(result) == draft
     assert f"[review] 1/1 {WORLD} (skipped: no text)" in capsys.readouterr().out
     assert not client.calls
-    assert not (result.parent / result.stem).exists()
+    assert result == tmp_path / "review/final" / WORLD
+    assert not (tmp_path / "review/round-1").exists()
