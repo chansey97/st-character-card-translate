@@ -92,7 +92,7 @@ def test_comments_are_independent_and_duplicate_ids_keep_original_positions(
 
 
 def test_resume_partial_round_keeps_identical_reply_and_omits_unspecified_temperature(
-    tmp_path, save_json, fake_client, model_args,
+    tmp_path, save_json, fake_client, model_args, capsys,
 ):
     prepare(tmp_path, save_json, TEXT, {"text": "Hello"}, {"text": "Hello"}, {})
     options = ReviewConfig("high", 3, (0,))
@@ -102,6 +102,9 @@ def test_resume_partial_round_keeps_identical_reply_and_omits_unspecified_temper
     assert not (tmp_path / "review" / TEXT).exists()
     resumed = fake_client([corrections((1, "你好")), corrections()])
     output = run(tmp_path, resumed, options=options, **model_args)[0]
+    progress = capsys.readouterr().out
+    assert "[round 1/3] text START | items=1 | reused=yes" in progress
+    assert "[round 2/3] text START | items=1 | temperature=default" in progress
     assert client.calls[1] == resumed.calls[0]
     assert all("temperature" not in c and c["reasoning_effort"] == "high" for c in resumed.calls)
     assert resumed.requests[1]["entries"] == [{"id": 1, "source": "Hello", "translation": "你好"}]

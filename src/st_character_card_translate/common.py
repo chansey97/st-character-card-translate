@@ -3,6 +3,7 @@
 import json
 from contextlib import contextmanager
 from pathlib import Path
+from time import perf_counter, strftime
 
 TEXT_FIELDS = (
     "data.description",
@@ -56,12 +57,39 @@ def json_files(directory: Path) -> list[Path]:
     return sorted(path for path in directory.iterdir() if path.suffix == ".json")
 
 
+def print_status(message: str, **details) -> None:
+    suffix = "".join(f" | {key}={value}" for key, value in details.items())
+    print(f"[{strftime('%H:%M:%S')}] {message}{suffix}", flush=True)
+
+
+@contextmanager
+def timed_step(label: str, **details):
+    """Print a matching end marker even when the operation fails or is interrupted."""
+    started = perf_counter()
+    print_status(f"{label} START", **details)
+    summary = {}
+    try:
+        yield summary
+    except KeyboardInterrupt:
+        summary["status"] = "interrupted"
+        raise
+    except Exception:
+        summary["status"] = "failed"
+        raise
+    finally:
+        seconds, ms = divmod(round((perf_counter() - started) * 1000), 1000)
+        minutes, seconds = divmod(seconds, 60)
+        hours, minutes = divmod(minutes, 60)
+        elapsed = f"{hours:02}:{minutes:02}:{seconds:02}.{ms:03}"
+        print_status(f"{label} END", elapsed=elapsed, **summary)
+
+
 def print_progress(
     stage: str, index: int, total: int, path: Path | None = None, *, skipped: bool = False,
 ) -> None:
     name = path.name if path is not None else "(no files)"
     status = " (skipped: exists)" if skipped else ""
-    print(f"[{stage}] {index}/{total} {name}{status}", flush=True)
+    print_status(f"    [{stage}] {index}/{total} {name}{status}")
 
 
 def text_field_locations(card: dict):

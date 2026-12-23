@@ -118,7 +118,7 @@ def test_staged_manual_glossary_edit_controls_translation(
 
 @pytest.mark.parametrize("rounds", [0, 1])
 def test_review_only_then_backfill_selects_configured_version(
-    tmp_path, save_json, fake_client, monkeypatch, isolated_config, rounds,
+    tmp_path, save_json, fake_client, monkeypatch, isolated_config, rounds, capsys,
 ):
     card = save_json(tmp_path / "card.json", {"data": {"description": "Hello"}})
     task = tmp_path / "card__en_to_zh-Hans"
@@ -142,6 +142,13 @@ def test_review_only_then_backfill_selects_configured_version(
     monkeypatch.setattr(cli, "OpenAI", create)
     args = [str(card), "--source-lang", "en", "--config-file", str(config), "--output-dir", str(tmp_path)]
     assert cli.main(args + ["--from-stage", "review", "--to-stage", "review"]) == 0
+    progress = capsys.readouterr().out
+    assert "[stage 6/8] review END | elapsed=" in progress
+    if rounds:
+        assert "stop=bound" in progress
+    else:
+        assert "status=skipped | max_rounds=0" in progress
+        assert "[round " not in progress
     assert not (task / "backfill").exists()
     assert cli.main(args + ["--from-stage", "backfill"]) == 0
     assert len(created) == len(client.calls) == rounds

@@ -4,7 +4,7 @@ from pathlib import Path
 
 from .common import (
     BODY_FIELDS, has_text, is_world_file, json_files, match_glossary,
-    print_progress, read_json, stage_context, write_json,
+    print_progress, read_json, stage_context, timed_step, write_json,
 )
 from .config import ReviewConfig, StageConfig
 from .llm import request_json
@@ -20,10 +20,15 @@ def _review_field(
     pending = sources
     for number in range(1, options.max_rounds + 1):
         path = directory / f"round-{number}.json"
-        with stage_context("review", path):
-            temperature = (
-                options.temperatures[number - 1] if number <= len(options.temperatures) else None
-            )
+        temperature = (
+            options.temperatures[number - 1] if number <= len(options.temperatures) else None
+        )
+        saved = path.exists()
+        label = f"      [round {number}/{options.max_rounds}] {key}"
+        details = {"reused": "yes"} if saved else {
+            "temperature": temperature if temperature is not None else "default",
+        }
+        with stage_context("review", path), timed_step(label, items=len(pending), **details) as summary:
             request = {
                 "source_lang": source_lang, "target_lang": target_lang,
                 "glossary": match_glossary(glossary, list(pending.values())),
@@ -32,7 +37,6 @@ def _review_field(
                     for id_, source in pending.items()
                 ],
             }
-            saved = path.exists()
             if saved:
                 record = read_json(path)
                 if record["request"] != request:
@@ -71,12 +75,9 @@ def _review_field(
                         {"id": id_, "translation": targets[id_][key]} for id_ in sources
                     ],
                 })
-            print(
-                f"[review] {key} round {number}/{options.max_rounds}: {len(pending)} items, "
-                f"{len(edits)} corrections, {len(changed)} changed"
-                + (" (reused)" if saved else ""), flush=True,
-            )
+            summary.update(corrections=len(edits), changed=len(changed))
             if stop:
+                summary["stop"] = stop
                 break
             # A reported issue still needs review when the model copied the input.
             pending = {id_: source for id_, source in pending.items() if id_ in edits}

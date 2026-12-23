@@ -114,6 +114,78 @@ def test_missing_upstream_exits_one_and_reports_stage_path(tmp_path, isolated_co
     assert "glossary" in error and "entities" in error
 
 
+def test_timed_progress_covers_selected_stages_and_review_rounds(
+    tmp_path, save_json, fake_client, isolated_config, monkeypatch, capsys,
+):
+    from st_character_card_translate import common
+
+    task = tmp_path / "card__en_to_zh-Hans"
+    name = "data.description.json"
+    save_json(task / "fields" / name, {"text": "Hello"})
+    save_json(task / "glossary_subsets" / name, {"glossary": {}, "keywords_glossary": {}})
+    client = fake_client([
+        {"text": "Hello"},
+        {"corrections": [{"id": 1, "edit_instruction": "补译问候语。", "translation": "你好"}]},
+        {"corrections": []},
+    ])
+    monkeypatch.setattr(cli, "OpenAI", lambda **kwargs: client)
+    monkeypatch.setattr(common, "strftime", lambda fmt: "12:34:56")
+    ticks = iter([0, 1, 3, 4, 5, 6.5, 7, 8, 9, 3661.234])
+    monkeypatch.setattr(common, "perf_counter", lambda: next(ticks))
+    assert cli.main(["card.json", "--source-lang", "en", "--output-dir", str(tmp_path),
+                     "--from-stage", "translate", "--to-stage", "review"]) == 0
+
+    lines = capsys.readouterr().out.splitlines()
+    assert all(line.startswith("[12:34:56] ") for line in lines)
+    assert [line.removeprefix("[12:34:56] ") for line in lines] == [
+        f"[run] START | task={task}",
+        "  [stage 5/8] translate START",
+        f"    [translate] 1/1 {name}",
+        "  [stage 5/8] translate END | elapsed=00:00:02.000",
+        "  [stage 6/8] review START",
+        f"    [review] 1/1 {name}",
+        "      [round 1/3] text START | items=1 | temperature=0",
+        "      [round 1/3] text END | elapsed=00:00:01.500 | corrections=1 | changed=1",
+        "      [round 2/3] text START | items=1 | temperature=0.2",
+        "      [round 2/3] text END | elapsed=00:00:01.000 | corrections=0 | changed=0 | stop=empty",
+        "  [stage 6/8] review END | elapsed=00:00:05.000",
+        "[run] END | elapsed=01:01:01.234",
+        f"Completed: {task}",
+    ]
+
+
+@pytest.mark.parametrize("error, status", [
+    (RuntimeError("offline"), "failed"), (KeyboardInterrupt(), "interrupted"),
+])
+def test_review_error_closes_all_timers(
+    tmp_path, save_json, fake_client, isolated_config, monkeypatch, capsys, error, status,
+):
+    task = tmp_path / "card__en_to_zh-Hans"
+    name = "data.description.json"
+    save_json(task / "fields" / name, {"text": "Hello"})
+    save_json(task / "translations" / name, {"text": "你好"})
+    save_json(task / "glossary_subsets" / name, {"glossary": {}, "keywords_glossary": {}})
+
+    def fail(call):
+        raise error
+
+    monkeypatch.setattr(cli, "OpenAI", lambda **kwargs: fake_client(responder=fail))
+    args = ["card.json", "--source-lang", "en", "--output-dir", str(tmp_path), "--from-stage", "review"]
+    if isinstance(error, KeyboardInterrupt):
+        with pytest.raises(KeyboardInterrupt):
+            cli.main(args)
+    else:
+        assert cli.main(args) == 1
+    captured = capsys.readouterr()
+    if status == "failed":
+        assert "offline" in captured.err
+    endings = [line for line in captured.out.splitlines() if " END " in line]
+    assert len(endings) == 3
+    for line, label in zip(endings, ["[round 1/3] text", "[stage 6/8] review", "[run]"], strict=True):
+        assert f"{label} END | elapsed=" in line and f"status={status}" in line
+    assert "Completed:" not in captured.out
+
+
 def test_consumed_corrupt_json_fails_and_keeps_prior_outputs(tmp_path, save_json, isolated_config, capsys):
     task = tmp_path / "card__en_to_zh-Hans"
     path = save_json(task / "entities" / "invalid.json", [])

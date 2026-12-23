@@ -10,6 +10,7 @@ from pathlib import Path
 
 from openai import OpenAI
 
+from .common import print_status, timed_step
 from .config import APP_NAME, ConfigError, load_config
 from .phase_backfill import backfill
 from .phase_build_glossary import build_glossary
@@ -100,58 +101,58 @@ def main(argv: list[str] | None = None) -> int:
     client = None
     stage = args.from_stage
     try:
-        with ExitStack() as stack:
-            for stage in STAGES[start:end + 1]:
-                print(f"[{stage}] {task_dir}", flush=True)
-                if stage == "review" and config.review.max_rounds == 0:
-                    print("[review] skipped: max_rounds = 0", flush=True)
-                    continue
-                if stage in ("discover", "translate", "review") and client is None:
-                    client = stack.enter_context(OpenAI(
-                        base_url=config.base_url, api_key=config.api_key,
-                        max_retries=config.max_retries,
-                    ))
-                if stage == "extract":
-                    extract_fields(
-                        args.input_json, fields, chunk_size=args.chunk_size,
-                        input_encoding=args.input_encoding,
-                    )
-                elif stage == "discover":
-                    discover_entities(
-                        fields, entities, source_lang=args.source_lang, target_lang=args.target_lang,
-                        client=client, model=config.model, background_path=args.background,
-                        delay_between_requests=args.delay_between_requests, options=config.discover,
-                    )
-                elif stage == "glossary":
-                    build_glossary(entities, glossary)
-                elif stage == "subsets":
-                    generate_glossary_subsets(fields, glossary, subsets)
-                elif stage == "translate":
-                    translate(
-                        fields, subsets, translations,
-                        source_lang=args.source_lang, target_lang=args.target_lang,
-                        client=client, model=config.model, background_path=args.background,
-                        no_translate_glossary=args.no_translate_glossary,
-                        delay_between_requests=args.delay_between_requests, options=config.translate,
-                    )
-                elif stage == "review":
-                    review(
-                        fields, subsets, translations, reviewed,
-                        source_lang=args.source_lang, target_lang=args.target_lang,
-                        client=client, model=config.model,
-                        no_translate_glossary=args.no_translate_glossary,
-                        delay_between_requests=args.delay_between_requests, options=config.review,
-                    )
-                elif stage == "backfill":
-                    backfill(
-                        args.input_json, reviewed if config.review.max_rounds else translations,
-                        backfilled,
-                        input_encoding=args.input_encoding,
-                    )
-                else:
-                    deduplicate_keys(backfilled, final)
+        with timed_step("[run]", task=task_dir), ExitStack() as stack:
+            for number, stage in enumerate(STAGES[start:end + 1], start=start + 1):
+                with timed_step(f"  [stage {number}/{len(STAGES)}] {stage}") as summary:
+                    if stage == "review" and config.review.max_rounds == 0:
+                        summary.update(status="skipped", max_rounds=0)
+                        continue
+                    if stage in ("discover", "translate", "review") and client is None:
+                        client = stack.enter_context(OpenAI(
+                            base_url=config.base_url, api_key=config.api_key,
+                            max_retries=config.max_retries,
+                        ))
+                    if stage == "extract":
+                        extract_fields(
+                            args.input_json, fields, chunk_size=args.chunk_size,
+                            input_encoding=args.input_encoding,
+                        )
+                    elif stage == "discover":
+                        discover_entities(
+                            fields, entities, source_lang=args.source_lang, target_lang=args.target_lang,
+                            client=client, model=config.model, background_path=args.background,
+                            delay_between_requests=args.delay_between_requests, options=config.discover,
+                        )
+                    elif stage == "glossary":
+                        build_glossary(entities, glossary)
+                    elif stage == "subsets":
+                        generate_glossary_subsets(fields, glossary, subsets)
+                    elif stage == "translate":
+                        translate(
+                            fields, subsets, translations,
+                            source_lang=args.source_lang, target_lang=args.target_lang,
+                            client=client, model=config.model, background_path=args.background,
+                            no_translate_glossary=args.no_translate_glossary,
+                            delay_between_requests=args.delay_between_requests, options=config.translate,
+                        )
+                    elif stage == "review":
+                        review(
+                            fields, subsets, translations, reviewed,
+                            source_lang=args.source_lang, target_lang=args.target_lang,
+                            client=client, model=config.model,
+                            no_translate_glossary=args.no_translate_glossary,
+                            delay_between_requests=args.delay_between_requests, options=config.review,
+                        )
+                    elif stage == "backfill":
+                        backfill(
+                            args.input_json, reviewed if config.review.max_rounds else translations,
+                            backfilled,
+                            input_encoding=args.input_encoding,
+                        )
+                    else:
+                        deduplicate_keys(backfilled, final)
     except Exception as exc:
         print(f"[{stage}] {task_dir}: {exc}", file=sys.stderr)
         return 1
-    print(f"Completed: {final if args.to_stage == STAGES[-1] else task_dir}")
+    print_status(f"Completed: {final if args.to_stage == STAGES[-1] else task_dir}")
     return 0

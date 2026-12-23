@@ -9,7 +9,7 @@ Translate SillyTavern V2-style JSON character cards into your chosen language th
 - **Languages and models**: Choose any source and target language, and connect to a local or remote OpenAI-compatible API.
 - **Chunked translation**: Split lorebook entries into chunks by entry count; process each greeting separately.
 - **Multi-round review** finds and fixes untranslated or duplicated source text in one request per round. Only items flagged in the previous round are checked again. The initial translation and each round are saved.
-- **Visible progress and resumable runs**: Follow stage and file progress in the terminal. Each stage saves JSON artifacts that can be reused after an interruption.
+- **Terminal output** shows file progress and the start, end, and elapsed time of the run, each stage, and each review round. Saved JSON files let you resume after an interruption.
 - **Editable glossary**: Extract terms automatically, keep translations consistent, and add, remove, or edit entries manually.
 - **Consistent lorebook keywords**: Use a shared glossary for body text and `keys`/`secondary_keys` to reduce trigger failures caused by inconsistent translations. Terms and keywords can also be kept in their original language.
 - **Custom context**: Supply a text file with setting details and style guidance.
