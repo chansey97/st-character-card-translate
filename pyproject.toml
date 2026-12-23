@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "st-character-card-translate"
-version = "0.1.0"
+version = "0.1.1"
 description = "Translate SillyTavern V2-style JSON character cards with a shared glossary."
 readme = "README.md"
 requires-python = ">=3.11"
